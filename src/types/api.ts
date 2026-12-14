@@ -56,8 +56,10 @@ export interface MeterDto {
   id: number;
   propertyId: number;
   propertyName: string;
+  propertyArchived: boolean;
   premiseId: number | null;
   premiseName: string | null;
+  premiseArchived: boolean;
   meterType: string;
   name: string;
   serialNumber: string | null;
@@ -68,6 +70,8 @@ export interface MeterDto {
   latestReadingDate: string | null;
   allocationRule: AllocationRule;
   active: boolean;
+  archived: boolean;
+  readingsCount: number;
   createdAt: string;
 }
 
@@ -146,6 +150,9 @@ export interface TenantDto {
   phone: string | null;
   emailOrMessenger: string | null;
   comment: string | null;
+  archived: boolean;
+  leasesCount: number;
+  activeLeasesCount: number;
   createdAt: string;
 }
 
@@ -163,12 +170,15 @@ export interface LeaseDto {
   id: number;
   propertyId: number;
   propertyName: string;
+  propertyArchived: boolean;
   premiseId: number;
   premiseName: string;
+  premiseArchived: boolean;
   premiseAreaSqm: number | null;
   tenantId: number;
   tenantName: string;
   tenantPhone: string | null;
+  tenantArchived: boolean;
   contractScanOriginalName: string | null;
   hasContractScan: boolean;
   checkInDate: string;
@@ -177,11 +187,13 @@ export interface LeaseDto {
   monthlyRent: number;
   depositAmount: number | null;
   active: boolean;
+  archived: boolean;
   comment: string | null;
   rentDebt: number;
   utilityDebt: number;
   totalDebt: number;
   upcomingAmount: number;
+  paymentsCount: number;
   createdAt: string;
 }
 

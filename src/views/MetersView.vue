@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { Calculator, Gauge, Pencil, Plus, Trash2 } from 'lucide-vue-next';
+import { Archive, ArchiveRestore, Calculator, Gauge, Pencil, Plus, Trash2 } from 'lucide-vue-next';
 import { api } from '../api/client';
 import type {
   AllocationRule,
@@ -21,6 +21,7 @@ const premises = ref<PremiseDto[]>([]);
 const meters = ref<MeterDto[]>([]);
 const readings = ref<MeterReadingDto[]>([]);
 const filterPropertyId = ref<number | ''>('');
+const viewMode = ref<'active' | 'archived'>('active');
 const loading = ref(true);
 
 // Meter Modal
@@ -67,9 +68,12 @@ const premisesForMeterForm = computed(() =>
   premises.value.filter((pr) => pr.propertyId === Number(meterForm.propertyId))
 );
 
+const activeMeters = computed(() => meters.value.filter((m) => !m.archived));
+
 const filteredMeters = computed(() => {
-  if (filterPropertyId.value === '') return meters.value;
-  return meters.value.filter((m) => m.propertyId === Number(filterPropertyId.value));
+  const byArchive = meters.value.filter((m) => (viewMode.value === 'archived' ? m.archived : !m.archived));
+  if (filterPropertyId.value === '') return byArchive;
+  return byArchive.filter((m) => m.propertyId === Number(filterPropertyId.value));
 });
 
 const selectedReadingMeter = computed(() =>
@@ -103,7 +107,7 @@ async function loadAll() {
     const [propsData, premData, metersData, readingsData] = await Promise.all([
       api.getProperties(),
       api.getPremises(),
-      api.getMeters(),
+      api.getMeters(undefined, undefined, true),
       api.getMeterReadings(),
     ]);
     properties.value = propsData;
@@ -175,8 +179,29 @@ async function submitMeter() {
   }
 }
 
+async function archiveMeter(m: MeterDto) {
+  if (!confirm(`Отправить счетчик «${m.name}» в архив?\n\nИстория показаний и уже выставленные начисления сохранятся.`)) return;
+  try {
+    await api.archiveMeter(m.id);
+    notify('Счетчик отправлен в архив');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+async function unarchiveMeter(m: MeterDto) {
+  try {
+    await api.unarchiveMeter(m.id);
+    notify('Счетчик восстановлен из архива');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
 async function removeMeter(m: MeterDto) {
-  if (!confirm(`Удалить счетчик «${m.name}» и историю его показаний?`)) return;
+  if (!confirm(`Удалить счетчик «${m.name}»?`)) return;
   try {
     await api.deleteMeter(m.id);
     notify('Счетчик удален');
@@ -187,7 +212,7 @@ async function removeMeter(m: MeterDto) {
 }
 
 function openReadingForm(meter?: MeterDto) {
-  const target = meter ?? meters.value[0];
+  const target = meter ?? activeMeters.value[0];
   if (!target) {
     notify('Сначала добавьте хотя бы один счетчик', 'error');
     return;
@@ -279,7 +304,7 @@ onMounted(loadAll);
         <p class="text-sm text-slate-500">Индивидуальные счетчики помещений и общеобъектовые приборы учета</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button class="btn-secondary" :disabled="meters.length === 0" @click="openReadingForm()">
+        <button class="btn-secondary" :disabled="activeMeters.length === 0" @click="openReadingForm()">
           <Calculator class="h-4 w-4" />
           Ввести показания и рассчитать
         </button>
@@ -290,13 +315,31 @@ onMounted(loadAll);
       </div>
     </div>
 
-    <!-- Filter -->
-    <div class="flex flex-wrap items-center gap-3">
-      <select v-model="filterPropertyId" class="input-field max-w-xs">
-        <option value="">Все объекты недвижимости</option>
-        <option v-for="p in properties" :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select>
-      <span class="text-xs text-slate-500">Счетчиков: {{ filteredMeters.length }}</span>
+    <!-- Filter & Archive Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <button
+          class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
+          :class="viewMode === 'active' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
+          @click="viewMode = 'active'"
+        >
+          Активные ({{ activeMeters.length }})
+        </button>
+        <button
+          class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
+          :class="viewMode === 'archived' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
+          @click="viewMode = 'archived'"
+        >
+          Архив ({{ meters.length - activeMeters.length }})
+        </button>
+      </div>
+      <div class="flex items-center gap-3">
+        <select v-model="filterPropertyId" class="input-field max-w-xs">
+          <option value="">Все объекты недвижимости</option>
+          <option v-for="p in properties" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+        <span class="text-xs text-slate-500">Показано: {{ filteredMeters.length }}</span>
+      </div>
     </div>
 
     <div v-if="loading" class="card p-8 text-center text-sm text-slate-500">Загрузка счетчиков...</div>
@@ -329,10 +372,16 @@ onMounted(loadAll);
                 </div>
               </div>
               <div class="flex shrink-0 items-center gap-1">
-                <button class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" @click="openEditMeter(m)">
+                <button v-if="!m.archived" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Редактировать" @click="openEditMeter(m)">
                   <Pencil class="h-3.5 w-3.5" />
                 </button>
-                <button class="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" @click="removeMeter(m)">
+                <button v-if="!m.archived" class="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700" title="Отправить в архив" @click="archiveMeter(m)">
+                  <Archive class="h-3.5 w-3.5" />
+                </button>
+                <button v-if="m.archived" class="rounded-lg p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700" title="Восстановить из архива" @click="unarchiveMeter(m)">
+                  <ArchiveRestore class="h-3.5 w-3.5" />
+                </button>
+                <button class="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Удалить" @click="removeMeter(m)">
                   <Trash2 class="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -358,10 +407,13 @@ onMounted(loadAll);
             </div>
           </div>
 
-          <button class="btn-secondary mt-3 w-full text-xs" @click="openReadingForm(m)">
+          <button v-if="!m.archived" class="btn-secondary mt-3 w-full text-xs" @click="openReadingForm(m)">
             <Calculator class="h-3.5 w-3.5" />
             Ввести показания
           </button>
+          <div v-else class="mt-3 rounded-lg bg-slate-100 py-1.5 text-center text-[11px] font-medium text-slate-500">
+            В архиве
+          </div>
         </div>
       </div>
 
@@ -487,7 +539,7 @@ onMounted(loadAll);
         <div>
           <label class="mb-1 block text-xs font-medium text-slate-700">Счетчик *</label>
           <select v-model.number="readingForm.meterId" required class="input-field" @change="onReadingMeterChanged">
-            <option v-for="m in meters" :key="m.id" :value="m.id">
+            <option v-for="m in activeMeters" :key="m.id" :value="m.id">
               {{ m.name }} ({{ m.meterType }}) — {{ m.propertyName }}{{ m.premiseName ? ` / ${m.premiseName}` : ' (Общий)' }}
             </option>
           </select>

@@ -115,10 +115,11 @@ async function submitProperty() {
 async function archiveProperty(p: PropertyDto) {
   const warning =
     `Отправить объект «${p.name}» в архив?\n\n` +
-    `Внимание: все связанные объекты также будут отправлены в архив или отключены:\n` +
+    `Внимание: все связанные объекты также будут отправлены в архив:\n` +
     `• Помещения: ${p.premisesCount} шт.\n` +
     `• Счетчики: ${p.metersCount} шт.\n` +
-    `• Действующие договоры аренды (будут завершены): ${p.activeLeasesCount} шт.`;
+    `• Действующие договоры аренды: ${p.activeLeasesCount} шт.\n\n` +
+    `Арендаторы при этом остаются активными в базе.`;
   if (!confirm(warning)) return;
   try {
     await api.archiveProperty(p.id);
@@ -206,9 +207,10 @@ async function submitPremise() {
 async function archivePremise(pr: PremiseDto) {
   const warning =
     `Отправить помещение «${pr.nameOrNumber}» в архив?\n\n` +
-    `Внимание: при отправке в архив все связанные объекты также будут отправлены в архив / отключены:\n` +
-    `• Индивидуальные счетчики: ${pr.metersCount} шт.\n` +
-    `• Действующие договоры аренды будут завершены (всего договоров: ${pr.leasesCount} шт.).`;
+    `Внимание: при отправке в архив все связанные объекты также будут отправлены в архив:\n` +
+    `• Связанные счетчики: ${pr.metersCount} шт.\n` +
+    `• Действующие и связанные договоры аренды (всего: ${pr.leasesCount} шт.)\n\n` +
+    `Арендатор при этом НЕ отправляется в архив и остается активным.`;
   if (!confirm(warning)) return;
   try {
     await api.archivePremise(pr.id);

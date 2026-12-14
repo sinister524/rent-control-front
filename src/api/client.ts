@@ -95,12 +95,16 @@ export const api = {
   deletePremise: (id: number) => request<void>(`/api/premises/${id}`, { method: 'DELETE' }),
 
   // Meters & Readings
-  getMeters: (propertyId?: number, premiseId?: number) =>
-    request<MeterDto[]>(withQuery('/api/meters', { propertyId, premiseId })),
+  getMeters: (propertyId?: number, premiseId?: number, includeArchived = false) =>
+    request<MeterDto[]>(withQuery('/api/meters', { propertyId, premiseId, includeArchived })),
   createMeter: (data: MeterRequest) =>
     request<MeterDto>('/api/meters', { method: 'POST', body: JSON.stringify(data) }),
   updateMeter: (id: number, data: MeterRequest) =>
     request<MeterDto>(`/api/meters/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  archiveMeter: (id: number) =>
+    request<MeterDto>(`/api/meters/${id}/archive`, { method: 'POST' }),
+  unarchiveMeter: (id: number) =>
+    request<MeterDto>(`/api/meters/${id}/unarchive`, { method: 'POST' }),
   deleteMeter: (id: number) => request<void>(`/api/meters/${id}`, { method: 'DELETE' }),
 
   getMeterReadings: (meterId?: number, propertyId?: number) =>
@@ -112,16 +116,28 @@ export const api = {
   deleteMeterReading: (id: number) => request<void>(`/api/meter-readings/${id}`, { method: 'DELETE' }),
 
   // Tenants & Leases
-  getTenants: () => request<TenantDto[]>('/api/tenants'),
+  getTenants: (includeArchived = false) =>
+    request<TenantDto[]>(withQuery('/api/tenants', { includeArchived })),
+  createTenant: (data: TenantRequest) =>
+    request<TenantDto>('/api/tenants', { method: 'POST', body: JSON.stringify(data) }),
   updateTenant: (id: number, data: TenantRequest) =>
     request<TenantDto>(`/api/tenants/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  archiveTenant: (id: number) =>
+    request<TenantDto>(`/api/tenants/${id}/archive`, { method: 'POST' }),
+  unarchiveTenant: (id: number) =>
+    request<TenantDto>(`/api/tenants/${id}/unarchive`, { method: 'POST' }),
+  deleteTenant: (id: number) => request<void>(`/api/tenants/${id}`, { method: 'DELETE' }),
 
-  getLeases: (params?: { premiseId?: number; tenantId?: number; activeOnly?: boolean }) =>
+  getLeases: (params?: { premiseId?: number; tenantId?: number; activeOnly?: boolean; includeArchived?: boolean }) =>
     request<LeaseDto[]>(withQuery('/api/leases', params ?? {})),
   createLease: (data: LeaseRequest) =>
     request<LeaseDto>('/api/leases', { method: 'POST', body: JSON.stringify(data) }),
   updateLease: (id: number, data: LeaseRequest) =>
     request<LeaseDto>(`/api/leases/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  archiveLease: (id: number) =>
+    request<LeaseDto>(`/api/leases/${id}/archive`, { method: 'POST' }),
+  unarchiveLease: (id: number) =>
+    request<LeaseDto>(`/api/leases/${id}/unarchive`, { method: 'POST' }),
   deleteLease: (id: number) => request<void>(`/api/leases/${id}`, { method: 'DELETE' }),
   generateLeaseSchedule: (id: number, untilDate?: string) =>
     request<{ createdCharges: number }>(withQuery(`/api/leases/${id}/generate-schedule`, { untilDate }), {

@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
+  Archive,
+  ArchiveRestore,
   Calendar,
   FileText,
   Pencil,
@@ -10,6 +12,7 @@ import {
   Trash2,
   Upload,
   UserPlus,
+  Users,
   Wallet,
 } from 'lucide-vue-next';
 import { api } from '../api/client';
@@ -24,8 +27,22 @@ const { notify } = useAppFeedback();
 const leases = ref<LeaseDto[]>([]);
 const tenants = ref<TenantDto[]>([]);
 const premises = ref<PremiseDto[]>([]);
-const filterMode = ref<'active' | 'all' | 'archived'>('active');
+const filterMode = ref<'active' | 'finished' | 'archived' | 'tenants'>('active');
+const showArchivedTenants = ref(false);
 const loading = ref(true);
+
+// Standalone Tenant Edit Modal
+const tenantOnlyModalOpen = ref(false);
+const editingStandaloneTenantId = ref<number | null>(null);
+const tenantOnlyForm = reactive({
+  fullName: '',
+  passportSeriesNum: '',
+  passportIssuedBy: '',
+  passportAddress: '',
+  phone: '',
+  emailOrMessenger: '',
+  comment: '',
+});
 
 // Create/Edit Lease + Tenant Modal
 const leaseModalOpen = ref(false);
@@ -69,22 +86,31 @@ const tenantById = computed(() => {
   return map;
 });
 
+const activeTenants = computed(() => tenants.value.filter((t) => !t.archived));
+
+const visibleTenantsList = computed(() =>
+  tenants.value.filter((t) => (showArchivedTenants.value ? t.archived : !t.archived))
+);
+
 const filteredLeases = computed(() => {
-  if (filterMode.value === 'active') return leases.value.filter((l) => l.active);
-  if (filterMode.value === 'archived') return leases.value.filter((l) => !l.active);
+  if (filterMode.value === 'active') return leases.value.filter((l) => l.active && !l.archived);
+  if (filterMode.value === 'finished') return leases.value.filter((l) => !l.active && !l.archived);
+  if (filterMode.value === 'archived') return leases.value.filter((l) => l.archived);
   return leases.value;
 });
 
 const availablePremisesForForm = computed(() =>
-  premises.value.filter((pr) => pr.status !== 'OCCUPIED' || pr.id === leaseForm.premiseId)
+  premises.value.filter(
+    (pr) => !pr.archived && !pr.propertyArchived && (pr.status !== 'OCCUPIED' || pr.id === leaseForm.premiseId)
+  )
 );
 
 async function loadAll() {
   loading.value = true;
   try {
     const [leasesData, tenantsData, premisesData] = await Promise.all([
-      api.getLeases(),
-      api.getTenants(),
+      api.getLeases({ includeArchived: true }),
+      api.getTenants(true),
       api.getPremises(),
     ]);
     leases.value = leasesData;
@@ -103,9 +129,9 @@ function openCreateLease() {
   tenantMode.value = 'new';
   scanFile.value = null;
 
-  const firstVacant = premises.value.find((p) => p.status !== 'OCCUPIED') ?? premises.value[0];
+  const firstVacant = availablePremisesForForm.value[0];
   leaseForm.premiseId = firstVacant?.id ?? 0;
-  leaseForm.existingTenantId = tenants.value[0]?.id ?? 0;
+  leaseForm.existingTenantId = activeTenants.value[0]?.id ?? 0;
   leaseForm.fullName = '';
   leaseForm.passportSeriesNum = '';
   leaseForm.passportIssuedBy = '';
@@ -228,13 +254,107 @@ async function submitLease() {
   }
 }
 
+async function archiveLease(lease: LeaseDto) {
+  const warning =
+    `Отправить договор аренды («${lease.tenantName}» — ${lease.premiseName}) в архив?\n\n` +
+    `• Договор будет завершен и перенесен в архив.\n` +
+    `• Помещение «${lease.premiseName}» станет свободным (если оно не в архиве).\n` +
+    `• Арендатор, объект и счетчики остаются активными.`;
+  if (!confirm(warning)) return;
+  try {
+    await api.archiveLease(lease.id);
+    notify('Договор отправлен в архив');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+async function unarchiveLease(lease: LeaseDto) {
+  try {
+    await api.unarchiveLease(lease.id);
+    notify('Договор восстановлен из архива');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
 async function removeLease(lease: LeaseDto) {
-  if (!confirm(`Удалить договор аренды «${lease.tenantName}» (${lease.premiseName}) вместе с графиком платежей?`)) {
+  if (!confirm(`Удалить договор аренды «${lease.tenantName}» (${lease.premiseName})?`)) {
     return;
   }
   try {
     await api.deleteLease(lease.id);
     notify('Договор удален');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+function openEditTenantOnly(t: TenantDto) {
+  editingStandaloneTenantId.value = t.id;
+  tenantOnlyForm.fullName = t.fullName;
+  tenantOnlyForm.passportSeriesNum = t.passportSeriesNum ?? '';
+  tenantOnlyForm.passportIssuedBy = t.passportIssuedBy ?? '';
+  tenantOnlyForm.passportAddress = t.passportAddress ?? '';
+  tenantOnlyForm.phone = t.phone ?? '';
+  tenantOnlyForm.emailOrMessenger = t.emailOrMessenger ?? '';
+  tenantOnlyForm.comment = t.comment ?? '';
+  tenantOnlyModalOpen.value = true;
+}
+
+async function submitTenantOnly() {
+  if (!editingStandaloneTenantId.value) return;
+  try {
+    await api.updateTenant(editingStandaloneTenantId.value, {
+      fullName: tenantOnlyForm.fullName,
+      passportSeriesNum: tenantOnlyForm.passportSeriesNum || null,
+      passportIssuedBy: tenantOnlyForm.passportIssuedBy || null,
+      passportAddress: tenantOnlyForm.passportAddress || null,
+      phone: tenantOnlyForm.phone || null,
+      emailOrMessenger: tenantOnlyForm.emailOrMessenger || null,
+      comment: tenantOnlyForm.comment || null,
+    });
+    notify('Данные арендатора обновлены');
+    tenantOnlyModalOpen.value = false;
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+async function archiveTenant(t: TenantDto) {
+  const warning =
+    `Отправить арендатора «${t.fullName}» в архив?\n\n` +
+    `Внимание: в архив будут отправлены ТОЛЬКО договоры этого арендатора (${t.leasesCount} шт., из них действующих: ${t.activeLeasesCount}).\n` +
+    `Помещения, объекты и счетчики останутся активными, а занятые помещения освободятся.`;
+  if (!confirm(warning)) return;
+  try {
+    await api.archiveTenant(t.id);
+    notify('Арендатор и его договоры отправлены в архив');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+async function unarchiveTenant(t: TenantDto) {
+  try {
+    await api.unarchiveTenant(t.id);
+    notify('Арендатор восстановлен из архива');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+async function removeTenant(t: TenantDto) {
+  if (!confirm(`Удалить арендатора «${t.fullName}»?`)) return;
+  try {
+    await api.deleteTenant(t.id);
+    notify('Арендатор удален');
     await loadAll();
   } catch (e) {
     notify((e as Error).message, 'error');
@@ -320,31 +440,100 @@ onMounted(loadAll);
     </div>
 
     <!-- Filter Tabs -->
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <button
         class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
         :class="filterMode === 'active' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
         @click="filterMode = 'active'"
       >
-        Действующие ({{ leases.filter((l) => l.active).length }})
+        Действующие ({{ leases.filter((l) => l.active && !l.archived).length }})
+      </button>
+      <button
+        class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
+        :class="filterMode === 'finished' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
+        @click="filterMode = 'finished'"
+      >
+        Завершенные ({{ leases.filter((l) => !l.active && !l.archived).length }})
       </button>
       <button
         class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
         :class="filterMode === 'archived' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
         @click="filterMode = 'archived'"
       >
-        Архивные ({{ leases.filter((l) => !l.active).length }})
+        Архив договоров ({{ leases.filter((l) => l.archived).length }})
       </button>
       <button
-        class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
-        :class="filterMode === 'all' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
-        @click="filterMode = 'all'"
+        class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition"
+        :class="filterMode === 'tenants' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
+        @click="filterMode = 'tenants'"
       >
-        Все ({{ leases.length }})
+        <Users class="h-3.5 w-3.5" />
+        Справочник арендаторов ({{ activeTenants.length }})
       </button>
     </div>
 
-    <div v-if="loading" class="card p-8 text-center text-sm text-slate-500">Загрузка договоров...</div>
+    <div v-if="loading" class="card p-8 text-center text-sm text-slate-500">Загрузка...</div>
+
+    <!-- Tenants Directory View -->
+    <template v-else-if="filterMode === 'tenants'">
+      <div class="flex items-center gap-2">
+        <button
+          class="rounded-lg px-2.5 py-1 text-xs font-medium"
+          :class="!showArchivedTenants ? 'bg-slate-800 text-white' : 'border border-slate-200 bg-white text-slate-600'"
+          @click="showArchivedTenants = false"
+        >
+          Активные ({{ activeTenants.length }})
+        </button>
+        <button
+          class="rounded-lg px-2.5 py-1 text-xs font-medium"
+          :class="showArchivedTenants ? 'bg-slate-800 text-white' : 'border border-slate-200 bg-white text-slate-600'"
+          @click="showArchivedTenants = true"
+        >
+          Архив арендаторов ({{ tenants.length - activeTenants.length }})
+        </button>
+      </div>
+
+      <div v-if="visibleTenantsList.length === 0" class="card p-8 text-center text-sm text-slate-500">
+        {{ showArchivedTenants ? 'Архив арендаторов пуст.' : 'Активных арендаторов пока нет.' }}
+      </div>
+
+      <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div v-for="t in visibleTenantsList" :key="t.id" class="card p-4 space-y-2.5" :class="t.archived ? 'opacity-80' : ''">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-bold text-slate-900">{{ t.fullName }}</h3>
+                <span v-if="t.archived" class="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-700">Архив</span>
+              </div>
+              <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600">
+                <span v-if="t.phone">{{ t.phone }}</span>
+                <span v-if="t.emailOrMessenger">{{ t.emailOrMessenger }}</span>
+                <span v-if="t.passportSeriesNum">Паспорт: {{ t.passportSeriesNum }}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button v-if="!t.archived" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Редактировать" @click="openEditTenantOnly(t)">
+                <Pencil class="h-4 w-4" />
+              </button>
+              <button v-if="!t.archived" class="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700" title="Отправить в архив" @click="archiveTenant(t)">
+                <Archive class="h-4 w-4" />
+              </button>
+              <button v-if="t.archived" class="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700" title="Восстановить из архива" @click="unarchiveTenant(t)">
+                <ArchiveRestore class="h-4 w-4" />
+              </button>
+              <button class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Удалить" @click="removeTenant(t)">
+                <Trash2 class="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div class="text-xs text-slate-500">
+            Договоров всего: <strong class="text-slate-800">{{ t.leasesCount }}</strong> ·
+            Действующих: <strong class="text-emerald-700">{{ t.activeLeasesCount }}</strong>
+          </div>
+          <p v-if="t.comment" class="text-xs text-slate-500">{{ t.comment }}</p>
+        </div>
+      </div>
+    </template>
 
     <div v-else-if="filteredLeases.length === 0" class="card p-8 text-center text-sm text-slate-500">
       Нет договоров аренды в выбранной категории.
@@ -358,9 +547,15 @@ onMounted(loadAll);
               <div class="flex flex-wrap items-center gap-2">
                 <span
                   class="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                  :class="lease.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+                  :class="
+                    lease.archived
+                      ? 'bg-slate-200 text-slate-700'
+                      : lease.active
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-slate-100 text-slate-600'
+                  "
                 >
-                  {{ lease.active ? 'Действующий' : 'Завершен' }}
+                  {{ lease.archived ? 'В архиве' : lease.active ? 'Действующий' : 'Завершен' }}
                 </span>
                 <span class="text-xs text-slate-500">{{ lease.propertyName }} — {{ lease.premiseName }}</span>
               </div>
@@ -376,8 +571,14 @@ onMounted(loadAll);
             </div>
 
             <div class="flex items-center gap-1">
-              <button class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Редактировать" @click="openEditLease(lease)">
+              <button v-if="!lease.archived" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Редактировать" @click="openEditLease(lease)">
                 <Pencil class="h-4 w-4" />
+              </button>
+              <button v-if="!lease.archived" class="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700" title="Отправить в архив" @click="archiveLease(lease)">
+                <Archive class="h-4 w-4" />
+              </button>
+              <button v-if="lease.archived" class="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700" title="Восстановить из архива" @click="unarchiveLease(lease)">
+                <ArchiveRestore class="h-4 w-4" />
               </button>
               <button class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Удалить" @click="removeLease(lease)">
                 <Trash2 class="h-4 w-4" />
@@ -470,7 +671,7 @@ onMounted(loadAll);
               </option>
             </select>
           </div>
-          <div v-if="!editingLeaseId && tenants.length > 0">
+          <div v-if="!editingLeaseId && activeTenants.length > 0">
             <label class="mb-1 block text-xs font-medium text-slate-700">Выбор арендатора</label>
             <div class="flex gap-2">
               <button
@@ -487,7 +688,7 @@ onMounted(loadAll);
                 :class="tenantMode === 'existing' ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-300 bg-white text-slate-600'"
                 @click="tenantMode = 'existing'"
               >
-                Из базы ({{ tenants.length }})
+                Из базы ({{ activeTenants.length }})
               </button>
             </div>
           </div>
@@ -497,7 +698,7 @@ onMounted(loadAll);
         <div v-if="!editingLeaseId && tenantMode === 'existing'">
           <label class="mb-1 block text-xs font-medium text-slate-700">Выберите арендатора *</label>
           <select v-model.number="leaseForm.existingTenantId" required class="input-field">
-            <option v-for="t in tenants" :key="t.id" :value="t.id">
+            <option v-for="t in activeTenants" :key="t.id" :value="t.id">
               {{ t.fullName }}{{ t.phone ? ` (${t.phone})` : '' }}
             </option>
           </select>
@@ -705,6 +906,53 @@ onMounted(loadAll);
           Скан договора еще не загружен. Выберите PDF или фото договора выше — файл сохранится локально в папке <code class="font-mono">data/contracts/</code>.
         </div>
       </div>
+    </ModalDialog>
+
+    <!-- Standalone Tenant Edit Modal -->
+    <ModalDialog
+      :open="tenantOnlyModalOpen"
+      title="Редактировать карточку арендатора"
+      max-width-class="max-w-lg"
+      @close="tenantOnlyModalOpen = false"
+    >
+      <form class="space-y-3" @submit.prevent="submitTenantOnly">
+        <div>
+          <label class="mb-1 block text-xs font-medium text-slate-700">ФИО арендатора (или ИП / ООО) *</label>
+          <input v-model="tenantOnlyForm.fullName" required class="input-field" />
+        </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-700">Серия и номер паспорта</label>
+            <input v-model="tenantOnlyForm.passportSeriesNum" class="input-field" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-700">Телефон</label>
+            <input v-model="tenantOnlyForm.phone" class="input-field" />
+          </div>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium text-slate-700">Кем и когда выдан паспорт</label>
+          <input v-model="tenantOnlyForm.passportIssuedBy" class="input-field" />
+        </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-700">Адрес регистрации</label>
+            <input v-model="tenantOnlyForm.passportAddress" class="input-field" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-700">Email / Telegram / WhatsApp</label>
+            <input v-model="tenantOnlyForm.emailOrMessenger" class="input-field" />
+          </div>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium text-slate-700">Комментарий</label>
+          <textarea v-model="tenantOnlyForm.comment" rows="2" class="input-field" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" class="btn-secondary" @click="tenantOnlyModalOpen = false">Отмена</button>
+          <button type="submit" class="btn-primary">Сохранить</button>
+        </div>
+      </form>
     </ModalDialog>
   </div>
 </template>
