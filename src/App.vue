@@ -2,9 +2,11 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import {
+  AlertTriangle,
   Bell,
   Building2,
   Check,
+  CheckCircle2,
   Copy,
   Gauge,
   LayoutDashboard,
@@ -23,7 +25,7 @@ import ModalDialog from './components/ModalDialog.vue';
 import QrCodeBox from './components/QrCodeBox.vue';
 
 const route = useRoute();
-const { unreadCount, toastMessage, toastKind, refreshUnreadCount, notify } = useAppFeedback();
+const { unreadCount, currentFeedback, refreshUnreadCount, notify, dismissFeedback } = useAppFeedback();
 const mobileMenuOpen = ref(false);
 const lanModalOpen = ref(false);
 const systemInfo = ref<SystemInfoDto | null>(null);
@@ -213,14 +215,46 @@ onMounted(() => {
       </main>
     </div>
 
-    <!-- Global Toast -->
-    <div
-      v-if="toastMessage"
-      class="fixed bottom-5 right-5 z-50 max-w-md rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg"
-      :class="toastKind === 'error' ? 'bg-rose-600' : 'bg-slate-900'"
-    >
-      {{ toastMessage }}
-    </div>
+    <!-- Global Feedback Modal (with OK button) -->
+    <Teleport to="body">
+      <div
+        v-if="currentFeedback"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        @click.self="dismissFeedback"
+      >
+        <div class="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div class="p-5">
+            <div class="flex items-start gap-3">
+              <div
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+                :class="currentFeedback.kind === 'error' ? 'bg-rose-100 text-rose-600' : 'bg-emerald-100 text-emerald-600'"
+              >
+                <AlertTriangle v-if="currentFeedback.kind === 'error'" class="h-5 w-5" />
+                <CheckCircle2 v-else class="h-5 w-5" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <h3 class="text-sm font-semibold text-slate-900">
+                  {{ currentFeedback.kind === 'error' ? 'Внимание' : 'Готово' }}
+                </h3>
+                <p class="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-600">
+                  {{ currentFeedback.message }}
+                </p>
+              </div>
+            </div>
+            <div class="mt-5 flex justify-end">
+              <button
+                type="button"
+                class="btn-primary min-w-[88px]"
+                autofocus
+                @click="dismissFeedback"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- LAN Info + QR Modal -->
     <ModalDialog :open="lanModalOpen" title="Доступ с телефона по локальной сети" max-width-class="max-w-lg" @close="lanModalOpen = false">

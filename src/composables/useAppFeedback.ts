@@ -1,12 +1,19 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { api } from '../api/client';
 
+export interface FeedbackItem {
+  id: number;
+  message: string;
+  kind: 'success' | 'error';
+}
+
 const unreadCount = ref(0);
-const toastMessage = ref<string | null>(null);
-const toastKind = ref<'success' | 'error'>('success');
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
+const feedbackQueue = ref<FeedbackItem[]>([]);
+let nextFeedbackId = 1;
 
 export function useAppFeedback() {
+  const currentFeedback = computed(() => feedbackQueue.value[0] ?? null);
+
   async function refreshUnreadCount() {
     try {
       const res = await api.getUnreadNotificationsCount();
@@ -17,19 +24,24 @@ export function useAppFeedback() {
   }
 
   function notify(message: string, kind: 'success' | 'error' = 'success') {
-    toastMessage.value = message;
-    toastKind.value = kind;
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastMessage.value = null;
-    }, 4000);
+    feedbackQueue.value.push({
+      id: nextFeedbackId++,
+      message,
+      kind,
+    });
+  }
+
+  function dismissFeedback() {
+    if (feedbackQueue.value.length > 0) {
+      feedbackQueue.value.shift();
+    }
   }
 
   return {
     unreadCount,
-    toastMessage,
-    toastKind,
+    currentFeedback,
     refreshUnreadCount,
     notify,
+    dismissFeedback,
   };
 }
