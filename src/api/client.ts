@@ -69,19 +69,29 @@ export const api = {
   getDashboard: () => request<DashboardSummaryDto>('/api/dashboard'),
 
   // Properties
-  getProperties: () => request<PropertyDto[]>('/api/properties'),
+  getProperties: (includeArchived = false) =>
+    request<PropertyDto[]>(withQuery('/api/properties', { includeArchived })),
   createProperty: (data: PropertyRequest) =>
     request<PropertyDto>('/api/properties', { method: 'POST', body: JSON.stringify(data) }),
   updateProperty: (id: number, data: PropertyRequest) =>
     request<PropertyDto>(`/api/properties/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  archiveProperty: (id: number) =>
+    request<PropertyDto>(`/api/properties/${id}/archive`, { method: 'POST' }),
+  unarchiveProperty: (id: number) =>
+    request<PropertyDto>(`/api/properties/${id}/unarchive`, { method: 'POST' }),
   deleteProperty: (id: number) => request<void>(`/api/properties/${id}`, { method: 'DELETE' }),
 
   // Premises
-  getPremises: (propertyId?: number) => request<PremiseDto[]>(withQuery('/api/premises', { propertyId })),
+  getPremises: (propertyId?: number, includeArchived = false) =>
+    request<PremiseDto[]>(withQuery('/api/premises', { propertyId, includeArchived })),
   createPremise: (data: PremiseRequest) =>
     request<PremiseDto>('/api/premises', { method: 'POST', body: JSON.stringify(data) }),
   updatePremise: (id: number, data: PremiseRequest) =>
     request<PremiseDto>(`/api/premises/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  archivePremise: (id: number) =>
+    request<PremiseDto>(`/api/premises/${id}/archive`, { method: 'POST' }),
+  unarchivePremise: (id: number) =>
+    request<PremiseDto>(`/api/premises/${id}/unarchive`, { method: 'POST' }),
   deletePremise: (id: number) => request<void>(`/api/premises/${id}`, { method: 'DELETE' }),
 
   // Meters & Readings

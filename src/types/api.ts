@@ -10,9 +10,11 @@ export interface PropertyDto {
   name: string;
   address: string;
   description: string | null;
+  archived: boolean;
   createdAt: string;
   premisesCount: number;
   metersCount: number;
+  activeLeasesCount: number;
 }
 
 export interface PropertyRequest {
@@ -25,6 +27,7 @@ export interface PremiseDto {
   id: number;
   propertyId: number;
   propertyName: string;
+  propertyArchived: boolean;
   nameOrNumber: string;
   premiseType: string;
   floor: number | null;
@@ -32,7 +35,10 @@ export interface PremiseDto {
   roomsCount: number | null;
   status: PremiseStatus;
   notes: string | null;
+  archived: boolean;
   createdAt: string;
+  leasesCount: number;
+  metersCount: number;
 }
 
 export interface PremiseRequest {

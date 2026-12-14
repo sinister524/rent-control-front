@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { Building2, DoorOpen, Pencil, Plus, Trash2 } from 'lucide-vue-next';
+import { Archive, ArchiveRestore, Building2, DoorOpen, Pencil, Plus, Trash2 } from 'lucide-vue-next';
 import { api } from '../api/client';
 import type { PremiseDto, PremiseStatus, PropertyDto } from '../types/api';
 import { premiseStatusLabel } from '../utils/format';
@@ -12,6 +12,7 @@ const { notify } = useAppFeedback();
 const properties = ref<PropertyDto[]>([]);
 const premises = ref<PremiseDto[]>([]);
 const selectedPropertyId = ref<number | null>(null);
+const viewMode = ref<'active' | 'archived'>('active');
 const loading = ref(true);
 
 const propertyModalOpen = ref(false);
@@ -35,13 +36,20 @@ const premiseForm = reactive({
   notes: '',
 });
 
+const visibleProperties = computed(() =>
+  properties.value.filter((p) => (viewMode.value === 'archived' ? p.archived : !p.archived))
+);
+
 const selectedProperty = computed(() =>
   properties.value.find((p) => p.id === selectedPropertyId.value) ?? null
 );
 
 const filteredPremises = computed(() => {
-  if (!selectedPropertyId.value) return premises.value;
-  return premises.value.filter((pr) => pr.propertyId === selectedPropertyId.value);
+  const byArchive = premises.value.filter((pr) =>
+    viewMode.value === 'archived' ? pr.archived : !pr.archived && !pr.propertyArchived
+  );
+  if (!selectedPropertyId.value) return byArchive;
+  return byArchive.filter((pr) => pr.propertyId === selectedPropertyId.value);
 });
 
 const isEditingOccupiedPremise = computed(() => {
@@ -53,7 +61,7 @@ const isEditingOccupiedPremise = computed(() => {
 async function loadAll() {
   loading.value = true;
   try {
-    const [propsData, premData] = await Promise.all([api.getProperties(), api.getPremises()]);
+    const [propsData, premData] = await Promise.all([api.getProperties(true), api.getPremises(undefined, true)]);
     properties.value = propsData;
     premises.value = premData;
     if (selectedPropertyId.value && !propsData.some((p) => p.id === selectedPropertyId.value)) {
@@ -104,8 +112,36 @@ async function submitProperty() {
   }
 }
 
+async function archiveProperty(p: PropertyDto) {
+  const warning =
+    `Отправить объект «${p.name}» в архив?\n\n` +
+    `Внимание: все связанные объекты также будут отправлены в архив или отключены:\n` +
+    `• Помещения: ${p.premisesCount} шт.\n` +
+    `• Счетчики: ${p.metersCount} шт.\n` +
+    `• Действующие договоры аренды (будут завершены): ${p.activeLeasesCount} шт.`;
+  if (!confirm(warning)) return;
+  try {
+    await api.archiveProperty(p.id);
+    if (selectedPropertyId.value === p.id) selectedPropertyId.value = null;
+    notify('Объект недвижимости и все связанные записи отправлены в архив');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+async function unarchiveProperty(p: PropertyDto) {
+  try {
+    await api.unarchiveProperty(p.id);
+    notify('Объект недвижимости восстановлен из архива');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
 async function removeProperty(p: PropertyDto) {
-  if (!confirm(`Удалить объект «${p.name}» вместе со всеми помещениями и счетчиками?`)) return;
+  if (!confirm(`Удалить объект «${p.name}»?`)) return;
   try {
     await api.deleteProperty(p.id);
     notify('Объект удален');
@@ -167,6 +203,32 @@ async function submitPremise() {
   }
 }
 
+async function archivePremise(pr: PremiseDto) {
+  const warning =
+    `Отправить помещение «${pr.nameOrNumber}» в архив?\n\n` +
+    `Внимание: при отправке в архив все связанные объекты также будут отправлены в архив / отключены:\n` +
+    `• Индивидуальные счетчики: ${pr.metersCount} шт.\n` +
+    `• Действующие договоры аренды будут завершены (всего договоров: ${pr.leasesCount} шт.).`;
+  if (!confirm(warning)) return;
+  try {
+    await api.archivePremise(pr.id);
+    notify('Помещение отправлено в архив');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+async function unarchivePremise(pr: PremiseDto) {
+  try {
+    await api.unarchivePremise(pr.id);
+    notify('Помещение восстановлено из архива');
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
 async function removePremise(pr: PremiseDto) {
   if (!confirm(`Удалить помещение «${pr.nameOrNumber}»?`)) return;
   try {
@@ -195,7 +257,7 @@ onMounted(loadAll);
         <p class="text-sm text-slate-500">Создавайте здания и управляйте помещениями с их параметрами</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button class="btn-secondary" :disabled="properties.length === 0" @click="openCreatePremise()">
+        <button class="btn-secondary" :disabled="properties.filter((p) => !p.archived).length === 0" @click="openCreatePremise()">
           <DoorOpen class="h-4 w-4" />
           Добавить помещение
         </button>
@@ -206,13 +268,30 @@ onMounted(loadAll);
       </div>
     </div>
 
+    <div class="flex items-center gap-2">
+      <button
+        class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
+        :class="viewMode === 'active' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
+        @click="viewMode = 'active'; selectedPropertyId = null"
+      >
+        Активные ({{ properties.filter((p) => !p.archived).length }})
+      </button>
+      <button
+        class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
+        :class="viewMode === 'archived' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'"
+        @click="viewMode = 'archived'; selectedPropertyId = null"
+      >
+        Архив ({{ properties.filter((p) => p.archived).length }})
+      </button>
+    </div>
+
     <div v-if="loading" class="card p-8 text-center text-sm text-slate-500">Загрузка...</div>
 
     <div v-else class="grid grid-cols-1 gap-6 lg:grid-cols-12">
       <!-- Properties List -->
       <div class="space-y-3 lg:col-span-5">
         <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold text-slate-700">Объекты недвижимости ({{ properties.length }})</h2>
+          <h2 class="text-sm font-semibold text-slate-700">Объекты недвижимости ({{ visibleProperties.length }})</h2>
           <button
             v-if="selectedPropertyId !== null"
             class="text-xs font-medium text-indigo-600 hover:underline"
@@ -222,15 +301,18 @@ onMounted(loadAll);
           </button>
         </div>
 
-        <div v-if="properties.length === 0" class="card p-6 text-center text-sm text-slate-500">
-          Пока нет объектов недвижимости. Нажмите «Новый объект», чтобы начать.
+        <div v-if="visibleProperties.length === 0" class="card p-6 text-center text-sm text-slate-500">
+          {{ viewMode === 'archived' ? 'Архив объектов недвижимости пуст.' : 'Пока нет объектов недвижимости. Нажмите «Новый объект», чтобы начать.' }}
         </div>
 
         <div
-          v-for="prop in properties"
+          v-for="prop in visibleProperties"
           :key="prop.id"
           class="card cursor-pointer p-4 transition"
-          :class="selectedPropertyId === prop.id ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'hover:border-slate-300'"
+          :class="[
+            selectedPropertyId === prop.id ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'hover:border-slate-300',
+            prop.archived ? 'opacity-80' : ''
+          ]"
           @click="selectedPropertyId = selectedPropertyId === prop.id ? null : prop.id"
         >
           <div class="flex items-start justify-between gap-3">
@@ -238,13 +320,22 @@ onMounted(loadAll);
               <div class="flex items-center gap-2">
                 <Building2 class="h-4 w-4 shrink-0 text-indigo-600" />
                 <h3 class="truncate text-sm font-semibold text-slate-900">{{ prop.name }}</h3>
+                <span v-if="prop.archived" class="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                  Архив
+                </span>
               </div>
               <p class="mt-1 text-xs text-slate-600">{{ prop.address }}</p>
               <p v-if="prop.description" class="mt-1 text-xs text-slate-500">{{ prop.description }}</p>
             </div>
             <div class="flex shrink-0 items-center gap-1" @click.stop>
-              <button class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Редактировать" @click="openEditProperty(prop)">
+              <button v-if="!prop.archived" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Редактировать" @click="openEditProperty(prop)">
                 <Pencil class="h-4 w-4" />
+              </button>
+              <button v-if="!prop.archived" class="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700" title="Отправить в архив" @click="archiveProperty(prop)">
+                <Archive class="h-4 w-4" />
+              </button>
+              <button v-if="prop.archived" class="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700" title="Восстановить из архива" @click="unarchiveProperty(prop)">
+                <ArchiveRestore class="h-4 w-4" />
               </button>
               <button class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Удалить" @click="removeProperty(prop)">
                 <Trash2 class="h-4 w-4" />
@@ -255,6 +346,7 @@ onMounted(loadAll);
           <div class="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-500">
             <span>Помещений: <strong class="text-slate-800">{{ prop.premisesCount }}</strong> · Счетчиков: <strong class="text-slate-800">{{ prop.metersCount }}</strong></span>
             <button
+              v-if="!prop.archived"
               class="font-medium text-indigo-600 hover:underline"
               @click.stop="openCreatePremise(prop.id)"
             >
@@ -283,17 +375,28 @@ onMounted(loadAll);
             <div>
               <div class="flex items-start justify-between gap-2">
                 <div>
-                  <span class="inline-block rounded-full px-2 py-0.5 text-[11px] font-medium" :class="statusBadgeClass(pr.status)">
-                    {{ premiseStatusLabel(pr.status) }}
-                  </span>
+                  <div class="flex items-center gap-1.5">
+                    <span class="inline-block rounded-full px-2 py-0.5 text-[11px] font-medium" :class="statusBadgeClass(pr.status)">
+                      {{ premiseStatusLabel(pr.status) }}
+                    </span>
+                    <span v-if="pr.archived" class="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                      Архив
+                    </span>
+                  </div>
                   <h3 class="mt-1.5 text-sm font-semibold text-slate-900">{{ pr.nameOrNumber }}</h3>
                   <div class="text-xs text-slate-500">{{ pr.propertyName }} · {{ pr.premiseType }}</div>
                 </div>
                 <div class="flex items-center gap-1">
-                  <button class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" @click="openEditPremise(pr)">
+                  <button v-if="!pr.archived" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Редактировать" @click="openEditPremise(pr)">
                     <Pencil class="h-3.5 w-3.5" />
                   </button>
-                  <button class="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" @click="removePremise(pr)">
+                  <button v-if="!pr.archived" class="rounded-lg p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-700" title="Отправить в архив" @click="archivePremise(pr)">
+                    <Archive class="h-3.5 w-3.5" />
+                  </button>
+                  <button v-if="pr.archived" class="rounded-lg p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700" title="Восстановить из архива" @click="unarchivePremise(pr)">
+                    <ArchiveRestore class="h-3.5 w-3.5" />
+                  </button>
+                  <button class="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Удалить" @click="removePremise(pr)">
                     <Trash2 class="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -349,7 +452,7 @@ onMounted(loadAll);
         <div>
           <label class="mb-1 block text-xs font-medium text-slate-700">Объект недвижимости *</label>
           <select v-model.number="premiseForm.propertyId" required class="input-field">
-            <option v-for="p in properties" :key="p.id" :value="p.id">{{ p.name }} ({{ p.address }})</option>
+            <option v-for="p in properties.filter((item) => !item.archived)" :key="p.id" :value="p.id">{{ p.name }} ({{ p.address }})</option>
           </select>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
