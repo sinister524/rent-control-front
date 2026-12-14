@@ -44,6 +44,12 @@ const filteredPremises = computed(() => {
   return premises.value.filter((pr) => pr.propertyId === selectedPropertyId.value);
 });
 
+const isEditingOccupiedPremise = computed(() => {
+  if (!editingPremiseId.value) return false;
+  const original = premises.value.find((p) => p.id === editingPremiseId.value);
+  return original?.status === 'OCCUPIED';
+});
+
 async function loadAll() {
   loading.value = true;
   try {
@@ -378,11 +384,14 @@ onMounted(loadAll);
         </div>
         <div>
           <label class="mb-1 block text-xs font-medium text-slate-700">Статус</label>
-          <select v-model="premiseForm.status" class="input-field">
+          <select v-model="premiseForm.status" class="input-field disabled:bg-slate-100 disabled:text-slate-500" :disabled="isEditingOccupiedPremise">
             <option value="VACANT">Свободно</option>
-            <option value="OCCUPIED">Сдано</option>
+            <option v-if="isEditingOccupiedPremise" value="OCCUPIED">Сдано</option>
             <option value="MAINTENANCE">Ремонт</option>
           </select>
+          <p v-if="isEditingOccupiedPremise" class="mt-1 text-[11px] text-slate-500">
+            Помещение занято по действующему договору аренды. Чтобы освободить его, прекратите действие договора в разделе «Арендаторы и договоры».
+          </p>
         </div>
         <div>
           <label class="mb-1 block text-xs font-medium text-slate-700">Параметры / примечание</label>
