@@ -14,7 +14,7 @@ import {
 } from 'lucide-vue-next';
 import { api } from '../api/client';
 import type { ChargeDto, LeaseDto, PremiseDto, TenantDto } from '../types/api';
-import { chargeStatusLabel, chargeTypeLabel, formatDate, formatMoney, todayIso } from '../utils/format';
+import { chargeStatusBadgeClass, chargeStatusLabel, chargeTypeLabel, formatDate, formatMoney, todayIso } from '../utils/format';
 import { useAppFeedback } from '../composables/useAppFeedback';
 import ModalDialog from '../components/ModalDialog.vue';
 
@@ -404,17 +404,26 @@ onMounted(loadAll);
             </div>
           </div>
 
-          <!-- Debt breakdown -->
+          <!-- Debt & Upcoming breakdown -->
           <div
             class="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs"
             :class="lease.totalDebt > 0 ? 'border-rose-200 bg-rose-50/70' : 'border-emerald-200 bg-emerald-50/60'"
           >
-            <div class="space-x-3 text-slate-700">
+            <div v-if="lease.totalDebt > 0" class="space-x-3 text-slate-700">
               <span>Долг аренда: <strong>{{ formatMoney(lease.rentDebt) }}</strong></span>
               <span>Долг ЖКХ: <strong>{{ formatMoney(lease.utilityDebt) }}</strong></span>
+              <span v-if="lease.upcomingAmount > 0" class="text-slate-500">
+                Предстоящие: <strong>{{ formatMoney(lease.upcomingAmount) }}</strong>
+              </span>
             </div>
-            <div class="font-bold" :class="lease.totalDebt > 0 ? 'text-rose-700' : 'text-emerald-700'">
-              Итого долг: {{ formatMoney(lease.totalDebt) }}
+            <div v-else class="text-slate-700">
+              <span class="font-medium text-emerald-700">Долгов нет</span>
+              <span v-if="lease.upcomingAmount > 0" class="ml-3 text-slate-600">
+                Запланировано / предстоящие: <strong>{{ formatMoney(lease.upcomingAmount) }}</strong>
+              </span>
+            </div>
+            <div v-if="lease.totalDebt > 0" class="font-bold text-rose-700">
+              Просроченный долг: {{ formatMoney(lease.totalDebt) }}
             </div>
           </div>
 
@@ -616,7 +625,7 @@ onMounted(loadAll);
                 <th class="px-3 py-2 font-medium">Тип / Описание</th>
                 <th class="px-3 py-2 font-medium">Начислено</th>
                 <th class="px-3 py-2 font-medium">Оплачено</th>
-                <th class="px-3 py-2 font-medium">Долг</th>
+                <th class="px-3 py-2 font-medium">Остаток</th>
                 <th class="px-3 py-2 font-medium">Статус</th>
               </tr>
             </thead>
@@ -629,19 +638,13 @@ onMounted(loadAll);
                 </td>
                 <td class="whitespace-nowrap px-3 py-2">{{ formatMoney(c.amountDue) }}</td>
                 <td class="whitespace-nowrap px-3 py-2 text-emerald-700">{{ formatMoney(c.amountPaid) }}</td>
-                <td class="whitespace-nowrap px-3 py-2 font-semibold" :class="c.remainingDebt > 0 ? 'text-rose-600' : 'text-slate-400'">
-                  {{ formatMoney(c.remainingDebt) }}
+                <td class="whitespace-nowrap px-3 py-2 font-semibold" :class="c.overdueDebt > 0 ? 'text-rose-600' : 'text-slate-700'">
+                  {{ c.remainingAmount > 0 ? formatMoney(c.remainingAmount) : '—' }}
                 </td>
                 <td class="whitespace-nowrap px-3 py-2">
                   <span
                     class="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                    :class="
-                      c.status === 'PAID'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : c.status === 'OVERDUE'
-                          ? 'bg-rose-100 text-rose-700'
-                          : 'bg-amber-100 text-amber-800'
-                    "
+                    :class="chargeStatusBadgeClass(c.status)"
                   >
                     {{ chargeStatusLabel(c.status) }}
                   </span>

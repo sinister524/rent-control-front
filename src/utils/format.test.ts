@@ -26,7 +26,9 @@ describe('format helpers', () => {
     expect(premiseStatusLabel('OCCUPIED')).toBe('Сдано');
     expect(allocationRuleLabel('BY_AREA')).toBe('Пропорционально площади');
     expect(chargeTypeLabel('UTILITY')).toBe('Счетчики / ЖКХ');
-    expect(chargeStatusLabel('OVERDUE')).toBe('Просрочено');
+    expect(chargeStatusLabel('PLANNED')).toBe('Запланировано');
+    expect(chargeStatusLabel('PENDING')).toBe('Предстоящий платеж');
+    expect(chargeStatusLabel('OVERDUE')).toBe('Долг (просрочено)');
     expect(paymentMethodLabel('CARD_TRANSFER')).toBe('Перевод на карту');
     expect(notificationTypeLabel('BILLING_UPCOMING_3D')).toBe('За 3 дня до оплаты');
   });

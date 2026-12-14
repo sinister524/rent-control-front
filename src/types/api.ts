@@ -175,6 +175,7 @@ export interface LeaseDto {
   rentDebt: number;
   utilityDebt: number;
   totalDebt: number;
+  upcomingAmount: number;
   createdAt: string;
 }
 
@@ -204,7 +205,8 @@ export interface ChargeDto {
   dueDate: string;
   amountDue: number;
   amountPaid: number;
-  remainingDebt: number;
+  remainingAmount: number;
+  overdueDebt: number;
   status: ChargeStatus;
   description: string | null;
   createdAt: string;
@@ -280,6 +282,7 @@ export interface DashboardSummaryDto {
   rentDebtTotal: number;
   utilityDebtTotal: number;
   totalDebt: number;
+  upcomingTotal: number;
   unreadNotificationsCount: number;
   debtorLeases: LeaseDto[];
   upcomingAndOverdueCharges: ChargeDto[];

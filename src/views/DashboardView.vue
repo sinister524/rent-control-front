@@ -11,7 +11,7 @@ import {
 } from 'lucide-vue-next';
 import { api } from '../api/client';
 import type { DashboardSummaryDto } from '../types/api';
-import { chargeStatusLabel, chargeTypeLabel, formatDate, formatMoney } from '../utils/format';
+import { chargeStatusBadgeClass, chargeStatusLabel, chargeTypeLabel, formatDate, formatMoney } from '../utils/format';
 import { useAppFeedback } from '../composables/useAppFeedback';
 
 const router = useRouter();
@@ -93,14 +93,19 @@ onMounted(load);
 
         <div class="card p-5">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-medium uppercase tracking-wide text-slate-500">Общий долг арендаторов</span>
+            <span class="text-xs font-medium uppercase tracking-wide text-slate-500">Просроченный долг</span>
             <AlertTriangle class="h-5 w-5" :class="summary.totalDebt > 0 ? 'text-rose-500' : 'text-emerald-500'" />
           </div>
           <div class="mt-2 text-2xl font-bold" :class="summary.totalDebt > 0 ? 'text-rose-600' : 'text-emerald-600'">
             {{ formatMoney(summary.totalDebt) }}
           </div>
           <div class="mt-1 text-xs text-slate-500">
-            Аренда: {{ formatMoney(summary.rentDebtTotal) }} · ЖКХ: {{ formatMoney(summary.utilityDebtTotal) }}
+            <span v-if="summary.totalDebt > 0">
+              Аренда: {{ formatMoney(summary.rentDebtTotal) }} · ЖКХ: {{ formatMoney(summary.utilityDebtTotal) }}
+            </span>
+            <span v-else>
+              Предстоящие платежи: <strong class="text-slate-700">{{ formatMoney(summary.upcomingTotal) }}</strong>
+            </span>
           </div>
         </div>
 
@@ -122,11 +127,11 @@ onMounted(load);
         <!-- Debtors -->
         <div class="card overflow-hidden">
           <div class="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-            <h2 class="text-sm font-semibold text-slate-900">Арендаторы с задолженностью</h2>
+            <h2 class="text-sm font-semibold text-slate-900">Арендаторы с просроченным долгом</h2>
             <RouterLink to="/tenants" class="text-xs font-medium text-indigo-600 hover:underline">Все арендаторы</RouterLink>
           </div>
           <div v-if="summary.debtorLeases.length === 0" class="p-6 text-center text-sm text-slate-500">
-            Задолженностей нет
+            Просроченных задолженностей нет
           </div>
           <div v-else class="divide-y divide-slate-100">
             <div
@@ -157,11 +162,11 @@ onMounted(load);
         <!-- Upcoming & Overdue Charges -->
         <div class="card overflow-hidden">
           <div class="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-            <h2 class="text-sm font-semibold text-slate-900">Ближайшие и просроченные платежи (7 дн.)</h2>
+            <h2 class="text-sm font-semibold text-slate-900">Предстоящие и просроченные платежи (7 дн.)</h2>
             <RouterLink to="/payments" class="text-xs font-medium text-indigo-600 hover:underline">Весь график</RouterLink>
           </div>
           <div v-if="summary.upcomingAndOverdueCharges.length === 0" class="p-6 text-center text-sm text-slate-500">
-            Срочных неоплаченных начислений нет
+            Ближайших неоплаченных начислений нет
           </div>
           <div v-else class="divide-y divide-slate-100">
             <div
@@ -173,11 +178,7 @@ onMounted(load);
                 <div class="flex items-center gap-2">
                   <span
                     class="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                    :class="
-                      charge.status === 'OVERDUE'
-                        ? 'bg-rose-100 text-rose-700'
-                        : 'bg-amber-100 text-amber-800'
-                    "
+                    :class="chargeStatusBadgeClass(charge.status)"
                   >
                     {{ chargeStatusLabel(charge.status) }}
                   </span>
@@ -189,7 +190,12 @@ onMounted(load);
                 <div class="truncate text-xs text-slate-500">{{ charge.description || charge.premiseName }}</div>
               </div>
               <div class="text-right">
-                <div class="text-sm font-semibold text-slate-900">{{ formatMoney(charge.remainingDebt) }}</div>
+                <div
+                  class="text-sm font-semibold"
+                  :class="charge.overdueDebt > 0 ? 'text-rose-600' : 'text-slate-900'"
+                >
+                  {{ formatMoney(charge.remainingAmount) }}
+                </div>
                 <div v-if="charge.amountPaid > 0" class="text-[11px] text-slate-500">
                   оплачено {{ formatMoney(charge.amountPaid) }}
                 </div>

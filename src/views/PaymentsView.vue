@@ -5,6 +5,7 @@ import { Plus, Trash2, Wallet } from 'lucide-vue-next';
 import { api } from '../api/client';
 import type { ChargeDto, ChargeStatus, ChargeType, LeaseDto, PaymentDto, PaymentMethod } from '../types/api';
 import {
+  chargeStatusBadgeClass,
   chargeStatusLabel,
   chargeTypeLabel,
   formatDate,
@@ -27,7 +28,7 @@ const loading = ref(true);
 // Filters
 const filterLeaseId = ref<number | ''>('');
 const filterChargeType = ref<ChargeType | ''>('');
-const filterChargeStatus = ref<ChargeStatus | 'UNPAID' | ''>('');
+const filterChargeStatus = ref<ChargeStatus | 'UNPAID' | 'UPCOMING' | ''>('');
 
 // Payment Modal
 const paymentModalOpen = ref(false);
@@ -59,7 +60,7 @@ const selectedPayLease = computed(() =>
 
 const unpaidChargesForPayLease = computed(() =>
   charges.value
-    .filter((c) => c.leaseId === Number(payForm.leaseId) && c.remainingDebt > 0)
+    .filter((c) => c.leaseId === Number(payForm.leaseId) && c.remainingAmount > 0)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
 );
 
@@ -71,8 +72,14 @@ const filteredCharges = computed(() =>
   charges.value.filter((c) => {
     if (filterLeaseId.value !== '' && c.leaseId !== Number(filterLeaseId.value)) return false;
     if (filterChargeType.value !== '' && c.chargeType !== filterChargeType.value) return false;
-    if (filterChargeStatus.value === 'UNPAID' && c.remainingDebt <= 0) return false;
-    if (filterChargeStatus.value !== '' && filterChargeStatus.value !== 'UNPAID' && c.status !== filterChargeStatus.value) {
+    if (filterChargeStatus.value === 'UNPAID' && c.remainingAmount <= 0) return false;
+    if (filterChargeStatus.value === 'UPCOMING' && (c.remainingAmount <= 0 || c.overdueDebt > 0)) return false;
+    if (
+      filterChargeStatus.value !== '' &&
+      filterChargeStatus.value !== 'UNPAID' &&
+      filterChargeStatus.value !== 'UPCOMING' &&
+      c.status !== filterChargeStatus.value
+    ) {
       return false;
     }
     return true;
@@ -88,8 +95,13 @@ watch(
   () => {
     Object.keys(manualAmounts).forEach((k) => delete manualAmounts[Number(k)]);
     const lease = selectedPayLease.value;
-    if (lease && lease.totalDebt > 0) {
-      payForm.totalAmount = lease.totalDebt;
+    if (lease) {
+      payForm.totalAmount =
+        lease.totalDebt > 0
+          ? lease.totalDebt
+          : lease.upcomingAmount > 0
+            ? lease.upcomingAmount
+            : lease.monthlyRent;
     }
   }
 );
@@ -127,7 +139,12 @@ function openPaymentModal(leaseId?: number) {
   Object.keys(manualAmounts).forEach((k) => delete manualAmounts[Number(k)]);
   payForm.leaseId = targetLease.id;
   payForm.paymentDate = todayIso();
-  payForm.totalAmount = targetLease.totalDebt > 0 ? targetLease.totalDebt : targetLease.monthlyRent;
+  payForm.totalAmount =
+    targetLease.totalDebt > 0
+      ? targetLease.totalDebt
+      : targetLease.upcomingAmount > 0
+        ? targetLease.upcomingAmount
+        : targetLease.monthlyRent;
   payForm.paymentMethod = 'CARD_TRANSFER';
   payForm.mode = 'AUTO_FIFO';
   payForm.comment = '';
@@ -141,7 +158,7 @@ function fillQuickAmount(amount: number) {
 }
 
 function fillManualCharge(charge: ChargeDto) {
-  manualAmounts[charge.id] = charge.remainingDebt;
+  manualAmounts[charge.id] = charge.remainingAmount;
   payForm.totalAmount = Number(manualAllocatedSum.value.toFixed(2));
 }
 
@@ -295,10 +312,9 @@ onMounted(async () => {
         </select>
         <select v-if="activeTab === 'schedule'" v-model="filterChargeStatus" class="input-field !w-auto text-xs">
           <option value="">Все статусы</option>
-          <option value="UNPAID">Только с долгом</option>
-          <option value="OVERDUE">Просрочено</option>
-          <option value="PENDING">К оплате</option>
-          <option value="PARTIAL">Частично</option>
+          <option value="OVERDUE">Только долг (просрочено)</option>
+          <option value="UPCOMING">Предстоящие / Запланировано</option>
+          <option value="UNPAID">Все неоплаченные</option>
           <option value="PAID">Оплачено</option>
         </select>
       </div>
@@ -320,7 +336,7 @@ onMounted(async () => {
               <th class="px-4 py-2.5 font-medium">Статья</th>
               <th class="px-4 py-2.5 font-medium">Начислено</th>
               <th class="px-4 py-2.5 font-medium">Оплачено</th>
-              <th class="px-4 py-2.5 font-medium">Долг</th>
+              <th class="px-4 py-2.5 font-medium">Остаток / Долг</th>
               <th class="px-4 py-2.5 font-medium">Статус</th>
               <th class="px-4 py-2.5 text-right font-medium">Действия</th>
             </tr>
@@ -343,19 +359,19 @@ onMounted(async () => {
               </td>
               <td class="whitespace-nowrap px-4 py-2.5 font-medium">{{ formatMoney(c.amountDue) }}</td>
               <td class="whitespace-nowrap px-4 py-2.5 text-emerald-700">{{ formatMoney(c.amountPaid) }}</td>
-              <td class="whitespace-nowrap px-4 py-2.5 font-bold" :class="c.remainingDebt > 0 ? 'text-rose-600' : 'text-slate-400'">
-                {{ formatMoney(c.remainingDebt) }}
+              <td class="whitespace-nowrap px-4 py-2.5">
+                <span v-if="c.overdueDebt > 0" class="font-bold text-rose-600">
+                  Долг {{ formatMoney(c.overdueDebt) }}
+                </span>
+                <span v-else-if="c.remainingAmount > 0" class="font-medium text-slate-700">
+                  {{ formatMoney(c.remainingAmount) }}
+                </span>
+                <span v-else class="text-slate-400">—</span>
               </td>
               <td class="whitespace-nowrap px-4 py-2.5">
                 <span
                   class="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  :class="
-                    c.status === 'PAID'
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : c.status === 'OVERDUE'
-                        ? 'bg-rose-100 text-rose-700'
-                        : 'bg-amber-100 text-amber-800'
-                  "
+                  :class="chargeStatusBadgeClass(c.status)"
                 >
                   {{ chargeStatusLabel(c.status) }}
                 </span>
@@ -363,7 +379,7 @@ onMounted(async () => {
               <td class="whitespace-nowrap px-4 py-2.5 text-right">
                 <div class="inline-flex items-center gap-1">
                   <button
-                    v-if="c.remainingDebt > 0"
+                    v-if="c.remainingAmount > 0"
                     class="rounded-md bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
                     @click="openPaymentModal(c.leaseId)"
                   >
@@ -448,18 +464,34 @@ onMounted(async () => {
           <label class="mb-1 block text-xs font-medium text-slate-700">Арендатор / Договор *</label>
           <select v-model.number="payForm.leaseId" required class="input-field">
             <option v-for="l in leases" :key="l.id" :value="l.id">
-              {{ l.tenantName }} — {{ l.propertyName }} / {{ l.premiseName }} (долг: {{ formatMoney(l.totalDebt) }})
+              {{ l.tenantName }} — {{ l.propertyName }} / {{ l.premiseName }}
+              ({{ l.totalDebt > 0 ? `долг: ${formatMoney(l.totalDebt)}` : `предстоящие: ${formatMoney(l.upcomingAmount)}` }})
             </option>
           </select>
           <div v-if="selectedPayLease" class="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-            <button type="button" class="rounded-md bg-slate-100 px-2 py-1 hover:bg-slate-200" @click="fillQuickAmount(selectedPayLease.totalDebt)">
-              Весь долг: <strong>{{ formatMoney(selectedPayLease.totalDebt) }}</strong>
+            <button
+              v-if="selectedPayLease.totalDebt > 0"
+              type="button"
+              class="rounded-md bg-rose-50 px-2 py-1 text-rose-700 hover:bg-rose-100"
+              @click="fillQuickAmount(selectedPayLease.totalDebt)"
+            >
+              Просроченный долг: <strong>{{ formatMoney(selectedPayLease.totalDebt) }}</strong>
             </button>
-            <button type="button" class="rounded-md bg-indigo-50 px-2 py-1 text-indigo-700 hover:bg-indigo-100" @click="fillQuickAmount(selectedPayLease.rentDebt)">
-              Аренда: <strong>{{ formatMoney(selectedPayLease.rentDebt) }}</strong>
+            <button
+              v-if="selectedPayLease.upcomingAmount > 0"
+              type="button"
+              class="rounded-md bg-indigo-50 px-2 py-1 text-indigo-700 hover:bg-indigo-100"
+              @click="fillQuickAmount(selectedPayLease.upcomingAmount)"
+            >
+              Предстоящие платежи: <strong>{{ formatMoney(selectedPayLease.upcomingAmount) }}</strong>
             </button>
-            <button type="button" class="rounded-md bg-amber-50 px-2 py-1 text-amber-800 hover:bg-amber-100" @click="fillQuickAmount(selectedPayLease.utilityDebt)">
-              Счетчики: <strong>{{ formatMoney(selectedPayLease.utilityDebt) }}</strong>
+            <button
+              v-if="selectedPayLease.totalDebt > 0 && selectedPayLease.upcomingAmount > 0"
+              type="button"
+              class="rounded-md bg-slate-100 px-2 py-1 hover:bg-slate-200"
+              @click="fillQuickAmount(selectedPayLease.totalDebt + selectedPayLease.upcomingAmount)"
+            >
+              Всё к оплате: <strong>{{ formatMoney(selectedPayLease.totalDebt + selectedPayLease.upcomingAmount) }}</strong>
             </button>
           </div>
         </div>
@@ -526,7 +558,7 @@ onMounted(async () => {
                   {{ chargeTypeLabel(c.chargeType) }} · до {{ formatDate(c.dueDate) }}
                 </div>
                 <div class="truncate text-[11px] text-slate-500">
-                  {{ c.description }} (долг: {{ formatMoney(c.remainingDebt) }})
+                  {{ c.description }} ({{ c.overdueDebt > 0 ? 'долг' : 'к оплате' }}: {{ formatMoney(c.remainingAmount) }})
                 </div>
               </div>
               <div class="flex shrink-0 items-center gap-1.5">
@@ -542,7 +574,7 @@ onMounted(async () => {
                   type="number"
                   step="0.01"
                   min="0"
-                  :max="c.remainingDebt"
+                  :max="c.remainingAmount"
                   class="input-field !w-24 !py-1 text-right text-xs"
                   placeholder="0.00"
                 />

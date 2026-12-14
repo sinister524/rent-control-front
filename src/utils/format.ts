@@ -60,10 +60,21 @@ export function chargeTypeLabel(type: ChargeType): string {
 export function chargeStatusLabel(status: ChargeStatus): string {
   const map: Record<ChargeStatus, string> = {
     PLANNED: 'Запланировано',
-    PENDING: 'К оплате',
-    PARTIAL: 'Частично',
+    PENDING: 'Предстоящий платеж',
+    PARTIAL: 'Частично оплачено',
     PAID: 'Оплачено',
-    OVERDUE: 'Просрочено',
+    OVERDUE: 'Долг (просрочено)',
+  };
+  return map[status];
+}
+
+export function chargeStatusBadgeClass(status: ChargeStatus): string {
+  const map: Record<ChargeStatus, string> = {
+    PLANNED: 'bg-slate-100 text-slate-700',
+    PENDING: 'bg-indigo-100 text-indigo-700',
+    PARTIAL: 'bg-amber-100 text-amber-800',
+    PAID: 'bg-emerald-100 text-emerald-700',
+    OVERDUE: 'bg-rose-100 text-rose-700',
   };
   return map[status];
 }
