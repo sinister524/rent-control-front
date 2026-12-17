@@ -10,19 +10,29 @@ import {
   Wallet,
 } from 'lucide-vue-next';
 import { api } from '../api/client';
-import type { DashboardSummaryDto } from '../types/api';
+import type { ChargeDto, DashboardSummaryDto, LeaseDto } from '../types/api';
 import { chargeStatusBadgeClass, chargeStatusLabel, chargeTypeLabel, formatDate, formatMoney } from '../utils/format';
 import { useAppFeedback } from '../composables/useAppFeedback';
+import DashboardCalendar from '../components/DashboardCalendar.vue';
 
 const router = useRouter();
 const { refreshUnreadCount, notify } = useAppFeedback();
 const summary = ref<DashboardSummaryDto | null>(null);
+const leases = ref<LeaseDto[]>([]);
+const charges = ref<ChargeDto[]>([]);
 const loading = ref(true);
 
 async function load() {
   loading.value = true;
   try {
-    summary.value = await api.getDashboard();
+    const [summaryRes, leasesRes, chargesRes] = await Promise.all([
+      api.getDashboard(),
+      api.getLeases({ includeArchived: false }),
+      api.getCharges(),
+    ]);
+    summary.value = summaryRes;
+    leases.value = leasesRes;
+    charges.value = chargesRes;
     await refreshUnreadCount();
   } catch (e) {
     notify((e as Error).message, 'error');
@@ -121,6 +131,9 @@ onMounted(load);
           </div>
         </div>
       </div>
+
+      <!-- Calendar -->
+      <DashboardCalendar :leases="leases" :charges="charges" />
 
       <!-- Two-column details -->
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">

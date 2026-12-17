@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Bell,
   Building2,
+  CalendarDays,
   Check,
   CheckCircle2,
   Copy,
@@ -51,6 +52,7 @@ const activeQrUrl = computed(() => {
 
 const navItems = [
   { to: '/', label: 'Сводка', icon: LayoutDashboard },
+  { to: '/calendar', label: 'Календарь', icon: CalendarDays },
   { to: '/properties', label: 'Объекты и помещения', icon: Building2 },
   { to: '/meters', label: 'Счетчики и показания', icon: Gauge },
   { to: '/tenants', label: 'Арендаторы и договоры', icon: Users },
