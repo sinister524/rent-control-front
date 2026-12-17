@@ -109,7 +109,7 @@ export function buildCalendarEvents(
     if (!due.startsWith(prefix)) continue;
 
     const lease = leaseById.get(charge.leaseId);
-    if (lease?.archived) continue;
+    if (!lease) continue;
 
     if (charge.chargeType === 'RENT') {
       rentChargeLeaseIdsInMonth.add(charge.leaseId);

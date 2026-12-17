@@ -66,6 +66,7 @@ function withQuery(path: string, params: Record<string, string | number | boolea
 
 export const api = {
   getSystemInfo: () => request<SystemInfoDto>('/api/system/info'),
+  backupUrl: () => '/api/system/backup',
   getDashboard: () => request<DashboardSummaryDto>('/api/dashboard'),
 
   // Properties
@@ -143,6 +144,8 @@ export const api = {
     request<{ createdCharges: number }>(withQuery(`/api/leases/${id}/generate-schedule`, { untilDate }), {
       method: 'POST',
     }),
+  applyLeaseAdvance: (id: number) =>
+    request<{ appliedAmount: number }>(`/api/leases/${id}/apply-advance`, { method: 'POST' }),
   uploadContractScan: (leaseId: number, file: File) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -157,6 +160,8 @@ export const api = {
     request<ChargeDto[]>(withQuery('/api/charges', params ?? {})),
   createCharge: (data: ChargeRequest) =>
     request<ChargeDto>('/api/charges', { method: 'POST', body: JSON.stringify(data) }),
+  updateCharge: (id: number, data: ChargeRequest) =>
+    request<ChargeDto>(`/api/charges/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteCharge: (id: number) => request<void>(`/api/charges/${id}`, { method: 'DELETE' }),
 
   getPayments: (leaseId?: number) => request<PaymentDto[]>(withQuery('/api/payments', { leaseId })),

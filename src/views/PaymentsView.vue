@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { Plus, Trash2, Wallet } from 'lucide-vue-next';
+import { Pencil, Plus, Trash2, Wallet } from 'lucide-vue-next';
 import { api } from '../api/client';
 import type { ChargeDto, ChargeStatus, ChargeType, LeaseDto, PaymentDto, PaymentMethod } from '../types/api';
 import {
@@ -42,8 +42,9 @@ const payForm = reactive({
 });
 const manualAmounts = reactive<Record<number, number>>({});
 
-// Extra Charge Modal
+// Extra / Edit Charge Modal
 const chargeModalOpen = ref(false);
+const editingChargeId = ref<number | null>(null);
 const chargeForm = reactive({
   leaseId: 0,
   chargeType: 'OTHER' as ChargeType,
@@ -67,6 +68,16 @@ const unpaidChargesForPayLease = computed(() =>
 const manualAllocatedSum = computed(() =>
   unpaidChargesForPayLease.value.reduce((sum, c) => sum + (Number(manualAmounts[c.id]) || 0), 0)
 );
+
+const totalUnpaidForPayLease = computed(() =>
+  Number(unpaidChargesForPayLease.value.reduce((sum, c) => sum + c.remainingAmount, 0).toFixed(2))
+);
+
+const autoFifoOverpayment = computed(() => {
+  if (payForm.mode !== 'AUTO_FIFO') return 0;
+  const diff = Number(payForm.totalAmount) - totalUnpaidForPayLease.value;
+  return diff > 0.009 ? Number(diff.toFixed(2)) : 0;
+});
 
 const filteredCharges = computed(() =>
   charges.value.filter((c) => {
@@ -207,6 +218,7 @@ function openCreateCharge() {
     notify('Сначала добавьте договор аренды', 'error');
     return;
   }
+  editingChargeId.value = null;
   chargeForm.leaseId = filterLeaseId.value !== '' ? Number(filterLeaseId.value) : target.id;
   chargeForm.chargeType = 'OTHER';
   chargeForm.periodStart = todayIso();
@@ -217,9 +229,21 @@ function openCreateCharge() {
   chargeModalOpen.value = true;
 }
 
+function openEditCharge(c: ChargeDto) {
+  editingChargeId.value = c.id;
+  chargeForm.leaseId = c.leaseId;
+  chargeForm.chargeType = c.chargeType;
+  chargeForm.periodStart = c.periodStart;
+  chargeForm.periodEnd = c.periodEnd;
+  chargeForm.dueDate = c.dueDate;
+  chargeForm.amountDue = c.amountDue;
+  chargeForm.description = c.description ?? '';
+  chargeModalOpen.value = true;
+}
+
 async function submitCharge() {
   try {
-    await api.createCharge({
+    const payload = {
       leaseId: Number(chargeForm.leaseId),
       chargeType: chargeForm.chargeType,
       periodStart: chargeForm.periodStart,
@@ -227,9 +251,29 @@ async function submitCharge() {
       dueDate: chargeForm.dueDate,
       amountDue: Number(chargeForm.amountDue),
       description: chargeForm.description || null,
-    });
-    notify('Начисление добавлено в график');
+    };
+    if (editingChargeId.value) {
+      await api.updateCharge(editingChargeId.value, payload);
+      notify('Начисление обновлено');
+    } else {
+      await api.createCharge(payload);
+      notify('Начисление добавлено в график');
+    }
     chargeModalOpen.value = false;
+    await loadAll();
+  } catch (e) {
+    notify((e as Error).message, 'error');
+  }
+}
+
+async function applyAdvance(leaseId: number) {
+  try {
+    const res = await api.applyLeaseAdvance(leaseId);
+    if (res.appliedAmount > 0) {
+      notify(`Аванс зачтён на сумму ${formatMoney(res.appliedAmount)}`);
+    } else {
+      notify('Нет открытых начислений для зачёта аванса');
+    }
     await loadAll();
   } catch (e) {
     notify((e as Error).message, 'error');
@@ -386,6 +430,13 @@ onMounted(async () => {
                     Оплатить
                   </button>
                   <button
+                    class="rounded p-1 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"
+                    title="Редактировать начисление"
+                    @click="openEditCharge(c)"
+                  >
+                    <Pencil class="h-3.5 w-3.5" />
+                  </button>
+                  <button
                     v-if="c.amountPaid === 0"
                     class="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                     title="Удалить начисление"
@@ -538,6 +589,27 @@ onMounted(async () => {
           </div>
         </div>
 
+        <!-- Auto FIFO Overpayment Notice & Advance Info -->
+        <div
+          v-if="selectedPayLease && selectedPayLease.advanceBalance > 0"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800"
+        >
+          <span>На балансе договора есть аванс: <strong>{{ formatMoney(selectedPayLease.advanceBalance) }}</strong></span>
+          <button
+            type="button"
+            class="rounded bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
+            @click="applyAdvance(selectedPayLease.id)"
+          >
+            Зачесть аванс
+          </button>
+        </div>
+        <div
+          v-if="autoFifoOverpayment > 0"
+          class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+        >
+          Сумма превышает текущие открытые начисления на <strong>{{ formatMoney(autoFifoOverpayment) }}</strong> — остаток будет сохранён как аванс арендатора.
+        </div>
+
         <!-- Manual Allocation Picker -->
         <div v-if="payForm.mode === 'MANUAL'" class="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
           <div class="flex items-center justify-between text-xs">
@@ -595,19 +667,24 @@ onMounted(async () => {
       </form>
     </ModalDialog>
 
-    <!-- Extra Charge Modal -->
-    <ModalDialog :open="chargeModalOpen" title="Добавить разовое начисление" max-width-class="max-w-lg" @close="chargeModalOpen = false">
+    <!-- Extra / Edit Charge Modal -->
+    <ModalDialog
+      :open="chargeModalOpen"
+      :title="editingChargeId ? 'Редактировать начисление' : 'Добавить разовое начисление'"
+      max-width-class="max-w-lg"
+      @close="chargeModalOpen = false"
+    >
       <form class="space-y-4" @submit.prevent="submitCharge">
         <div>
           <label class="mb-1 block text-xs font-medium text-slate-700">Договор аренды *</label>
-          <select v-model.number="chargeForm.leaseId" required class="input-field">
+          <select v-model.number="chargeForm.leaseId" :disabled="Boolean(editingChargeId)" required class="input-field">
             <option v-for="l in leases" :key="l.id" :value="l.id">{{ l.tenantName }} — {{ l.premiseName }}</option>
           </select>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="mb-1 block text-xs font-medium text-slate-700">Тип *</label>
-            <select v-model="chargeForm.chargeType" required class="input-field">
+            <select v-model="chargeForm.chargeType" :disabled="Boolean(editingChargeId)" required class="input-field">
               <option value="RENT">Аренда</option>
               <option value="UTILITY">Счетчики / ЖКХ</option>
               <option value="OTHER">Прочее / пени</option>
@@ -638,7 +715,7 @@ onMounted(async () => {
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" class="btn-secondary" @click="chargeModalOpen = false">Отмена</button>
-          <button type="submit" class="btn-primary">Добавить</button>
+          <button type="submit" class="btn-primary">{{ editingChargeId ? 'Сохранить' : 'Добавить' }}</button>
         </div>
       </form>
     </ModalDialog>

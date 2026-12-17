@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Building2,
   DoorOpen,
+  Download,
   Gauge,
   RefreshCw,
   Wallet,
@@ -62,6 +63,10 @@ onMounted(load);
         <p class="text-sm text-slate-500">Общее состояние объектов, задолженностей и ближайших расчетных дат</p>
       </div>
       <div class="flex flex-wrap gap-2">
+        <a :href="api.backupUrl()" class="btn-secondary">
+          <Download class="h-4 w-4" />
+          Бэкап (ZIP)
+        </a>
         <button class="btn-secondary" @click="runNotificationCheck">
           <RefreshCw class="h-4 w-4" />
           Проверить сроки и долги
@@ -89,6 +94,9 @@ onMounted(load);
           <div class="mt-1 text-xs text-slate-500">
             Сдано: <span class="font-medium text-emerald-600">{{ summary.occupiedPremisesCount }}</span> · Свободно:
             <span class="font-medium text-slate-700">{{ summary.vacantPremisesCount }}</span>
+            <template v-if="summary.maintenancePremisesCount > 0">
+              · Ремонт: <span class="font-medium text-amber-600">{{ summary.maintenancePremisesCount }}</span>
+            </template>
           </div>
         </div>
 
@@ -110,12 +118,12 @@ onMounted(load);
             {{ formatMoney(summary.totalDebt) }}
           </div>
           <div class="mt-1 text-xs text-slate-500">
-            <span v-if="summary.totalDebt > 0">
+            <div v-if="summary.totalDebt > 0">
               Аренда: {{ formatMoney(summary.rentDebtTotal) }} · ЖКХ: {{ formatMoney(summary.utilityDebtTotal) }}
-            </span>
-            <span v-else>
+            </div>
+            <div>
               Предстоящие платежи: <strong class="text-slate-700">{{ formatMoney(summary.upcomingTotal) }}</strong>
-            </span>
+            </div>
           </div>
         </div>
 

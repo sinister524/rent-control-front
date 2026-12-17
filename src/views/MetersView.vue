@@ -68,7 +68,7 @@ const premisesForMeterForm = computed(() =>
   premises.value.filter((pr) => pr.propertyId === Number(meterForm.propertyId))
 );
 
-const activeMeters = computed(() => meters.value.filter((m) => !m.archived));
+const activeMeters = computed(() => meters.value.filter((m) => !m.archived && m.active));
 
 const filteredMeters = computed(() => {
   const byArchive = meters.value.filter((m) => (viewMode.value === 'archived' ? m.archived : !m.archived));
@@ -591,6 +591,13 @@ onMounted(loadAll);
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-semibold text-indigo-950">Расход: {{ preview.consumption }} {{ preview.unit }}</span>
             <span class="text-sm font-bold text-indigo-700">Итого: {{ formatMoney(preview.calculatedAmount) }}</span>
+          </div>
+          <div
+            v-for="(warn, idx) in preview.warnings ?? []"
+            :key="idx"
+            class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900"
+          >
+            ⚠️ {{ warn }}
           </div>
           <div v-if="preview.shares.length === 0" class="text-slate-600">
             Начисления арендаторам не будут созданы (нет активного договора или выбрано правило «Без распределения»).

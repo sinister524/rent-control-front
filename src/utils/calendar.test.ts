@@ -35,6 +35,7 @@ function makeLease(overrides: Partial<LeaseDto> = {}): LeaseDto {
     utilityDebt: 0,
     totalDebt: 0,
     upcomingAmount: 0,
+    advanceBalance: 0,
     paymentsCount: 0,
     createdAt: '2026-12-01T10:00:00',
     ...overrides,
@@ -118,6 +119,13 @@ describe('buildCalendarEvents', () => {
         leaseId: 1,
         dueDate: '2026-12-22',
         chargeType: 'UTILITY',
+        status: 'OVERDUE',
+      }),
+      makeCharge({
+        id: 103,
+        leaseId: 3,
+        dueDate: '2026-12-18',
+        chargeType: 'RENT',
         status: 'OVERDUE',
       }),
     ];

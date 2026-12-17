@@ -101,7 +101,7 @@ const filteredLeases = computed(() => {
 
 const availablePremisesForForm = computed(() =>
   premises.value.filter(
-    (pr) => !pr.archived && !pr.propertyArchived && (pr.status !== 'OCCUPIED' || pr.id === leaseForm.premiseId)
+    (pr) => !pr.archived && !pr.propertyArchived && (pr.status === 'VACANT' || pr.id === leaseForm.premiseId)
   )
 );
 
@@ -239,6 +239,8 @@ async function submitLease() {
               comment: leaseForm.leaseComment || null,
             };
       savedLease = await api.createLease(payload);
+      editingLeaseId.value = savedLease.id;
+      editingTenantId.value = savedLease.tenantId;
       notify('Арендатор заселен, график арендных платежей сформирован');
     }
 

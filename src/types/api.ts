@@ -107,6 +107,7 @@ export interface MeterReadingPreviewDto {
   tariffApplied: number;
   calculatedAmount: number;
   shares: TenantUtilityShare[];
+  warnings?: string[];
 }
 
 export interface MeterReadingRequest {
@@ -193,6 +194,7 @@ export interface LeaseDto {
   utilityDebt: number;
   totalDebt: number;
   upcomingAmount: number;
+  advanceBalance: number;
   paymentsCount: number;
   createdAt: string;
 }
@@ -294,6 +296,7 @@ export interface DashboardSummaryDto {
   premisesCount: number;
   occupiedPremisesCount: number;
   vacantPremisesCount: number;
+  maintenancePremisesCount: number;
   activeLeasesCount: number;
   metersCount: number;
   monthlyRentTotal: number;
